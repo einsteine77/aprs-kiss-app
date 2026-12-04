@@ -248,6 +248,10 @@ Everything in the [CHANGELOG](CHANGELOG.md).
   moved how far is shown in GeoChat. On a phone the map and GeoChat are two screens, with the number of
   unread messages on the GeoChat icon. Its frames fit LoRa KISS modems too (MeshCore). Like BBS SERVER
   it switches everything else off. See the **[TAK specification](docs/TAK.md)**.
+- **Web map**: a live map of the stations heard in any browser – this computer, a phone or a big screen in
+  the shack – in the spirit of APRS PropView: green lines to the stations heard straight, what each digipeater
+  covers, the reach in each direction, range rings and a list with distance and bearing. Read only; switch it
+  on in **Settings › Web map**. See **[the web map](docs/WEBMAP.md)**.
 
 ### The app
 

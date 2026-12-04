@@ -37,6 +37,7 @@ from . import ota, queries, thursday, watch
 from . import bulletins as bln
 from . import objects as objects_mod
 from . import objects_api
+from . import webmap as webmap_mod
 from .hearing import Hearing
 from .aprsis import AprsIsClient, gate_to_is, passcode, third_party
 from .ax25 import PF, U_DM, U_SABM, Address, Frame, frequency_command
@@ -169,6 +170,7 @@ class Engine:
         self._bulletin_task: asyncio.Task | None = None
         self.objects = objects_mod.Objects()  # our APRS objects, repeated with the bulletins' loop
         self.api: objects_api.ObjectsApi | None = None
+        self.webmap: webmap_mod.WebMap | None = None
         self.hearing = Hearing()  # who hears us: digipeaters and iGates that passed our packets on  # the objects' REST API (Settings › API)
         self._chat_recent: dict[str, float] = {}
         self.sessions: dict[str, Session] = {}
@@ -780,6 +782,10 @@ class Engine:
                                                   "0.0.0.0" if self.config.api_lan else "127.0.0.1",
                                                   int(self.config.api_port or objects_api.DEFAULT_PORT))
                 await self.api.start()
+            if self.config.webmap_enabled:
+                self.webmap = webmap_mod.WebMap(self, "0.0.0.0" if self.config.webmap_lan else "127.0.0.1",
+                                                int(self.config.webmap_port or webmap_mod.DEFAULT_PORT))
+                await self.webmap.start()
             if self.config.telemetry_via:
                 self._telemetry_task = asyncio.create_task(self._telemetry_loop(), name="aprs_kiss_telemetry")
         if self.bbs:
@@ -803,6 +809,9 @@ class Engine:
         if self.api:
             await self.api.stop()
             self.api = None
+        if self.webmap:
+            await self.webmap.stop()
+            self.webmap = None
         for s in self.sessions.values():
             s.close()
         self.sessions.clear()

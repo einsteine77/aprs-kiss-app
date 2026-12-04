@@ -202,6 +202,10 @@ class Config:
     api_lan: bool = False  # also from other computers in the network (else this computer only)
     api_port: int = 8765
     api_key: str = ""  # Authorization: Bearer <key>
+    # the live web map for a browser (aprs_kiss_core/webmap.py, docs/WEBMAP.md): read only, no key
+    webmap_enabled: bool = False
+    webmap_lan: bool = False  # also from other computers in the network (else this computer only)
+    webmap_port: int = 8090
     start_mode: str = "last"  # computers: what runs after the start (startmode.MODES); "last": as it was left
     tx_on_start: bool = False  # Transmit switched on by itself after every start (an unattended digipeater or iGate)
     object_via: str = ""  # how our APRS objects go (as message_via)
@@ -234,6 +238,8 @@ class Config:
         """Normalise and check; raises ValueError with a short reason."""
         if not 1 <= int(self.api_port or 0) <= 65535:
             self.api_port = 8765
+        if not 1 <= int(self.webmap_port or 0) <= 65535:
+            self.webmap_port = 8090
         self.backup_keep = max(0, int(self.backup_keep or 0))
         if self.mic_e_status == "emergency" and is_placeholder_call(self.callsign):
             self.mic_e_status = "en_route"  # an EMERGENCY needs a real callsign: help must know who calls

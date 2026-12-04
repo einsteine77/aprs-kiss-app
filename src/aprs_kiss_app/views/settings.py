@@ -13,7 +13,7 @@ from pathlib import Path
 
 import flet as ft
 
-from aprs_kiss_core import objects_api
+from aprs_kiss_core import objects_api, webmap
 from aprs_kiss_core import android_bt, android_usb, ble, direwolf, profiles, roadalert, telemetry, tilemaps, tracker, units, watch
 from aprs_kiss_core.aprs import AMBIGUITY_KM, MIC_E_STATUS
 from aprs_kiss_core.aprsis import licence_confirmed
@@ -80,6 +80,7 @@ TEXT = 14
 
 DATA2G_DOCS = "https://github.com/michalsiman/aprs-kiss-app/blob/main/docs/DATA2G.md"
 API_DOCS = "https://github.com/michalsiman/aprs-kiss-app/blob/main/docs/API.md"
+WEBMAP_DOCS = "https://github.com/michalsiman/aprs-kiss-app/blob/main/docs/WEBMAP.md"
 
 # Each block of settings on a faint tint of its own, its icon in the same colour (as the menu's sections and
 # icons): the blocks are told apart at a glance. Neighbours always differ; the order repeats after the last.
@@ -558,6 +559,20 @@ class SettingsView(View):
         ], spacing=8, tight=True)
         self._api_changed(update=False)
 
+        # the web map: off, this computer only, or the network too; no key (read only, APRS positions are public)
+        self.webmap_on = ft.Checkbox(label=t("webmap_on"), value=c.webmap_enabled, on_change=lambda _e: self._webmap_changed())
+        self.webmap_lan = ft.Checkbox(label=t("webmap_lan"), value=c.webmap_lan, on_change=lambda _e: self._webmap_changed())
+        self.webmap_port = ft.TextField(label=t("port"), value=str(c.webmap_port), width=120, input_filter=num,
+                                        keyboard_type=ft.KeyboardType.NUMBER, on_change=lambda _e: self._webmap_changed())
+        self.webmap_url = ft.Text(size=13, selectable=True, color=ft.Colors.PRIMARY)
+        self.webmap_state = ft.Text(size=12)
+        self.webmap_open = ft.OutlinedButton(t("webmap_open"), icon=ft.Icons.MAP_OUTLINED, on_click=self._webmap_launch)
+        self.webmap_box = ft.Column([
+            ft.Row([self.webmap_lan, self.webmap_port], wrap=True, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+            self.webmap_url, ft.Row([self.webmap_open], wrap=True), self.webmap_state,
+        ], spacing=8, tight=True)
+        self._webmap_changed(update=False)
+
         # Mic-E: the position shorter on air, with a status; EMERGENCY asks first (and always goes as Mic-E)
         self.message_ascii = ft.Checkbox(label=t("message_ascii"), value=c.message_ascii)
         self.msg_retries = ft.TextField(label=t("msg_retries"), value=c.msg_retries, width=320,
@@ -665,7 +680,13 @@ class SettingsView(View):
                              self.api_on, self.api_box,
                              ft.TextButton(t("api_docs"), icon=ft.Icons.OPEN_IN_NEW,
                                            on_click=lambda _e: self.app.page.run_task(ft.UrlLauncher().launch_url,
-                                                                                      API_DOCS)))]),
+                                                                                      API_DOCS))),
+                    _section(t("webmap_section"), ft.Icons.MAP,
+                             ft.Text(t("webmap_hint"), size=12, color=ft.Colors.ON_SURFACE_VARIANT),
+                             self.webmap_on, self.webmap_box,
+                             ft.TextButton(t("webmap_docs"), icon=ft.Icons.OPEN_IN_NEW,
+                                           on_click=lambda _e: self.app.page.run_task(ft.UrlLauncher().launch_url,
+                                                                                      WEBMAP_DOCS)))]),
                 self.error,
                 ft.Row([ft.FilledButton(t("save"), icon=ft.Icons.SAVE, on_click=self._save)]),
                 ft.Container(height=24),
@@ -821,6 +842,35 @@ class SettingsView(View):
         self.api_key.value = objects_api.new_key()
         self.api_state.value, self.api_state.color = self.t("api_after_save"), ft.Colors.ON_SURFACE_VARIANT
         self.app.update_shown()
+
+    # ─── the web map ──────────────────────────────────────────────────
+
+    def _webmap_url(self) -> str:
+        from ..display import local_address  # noqa: PLC0415
+
+        host = local_address() if self.webmap_lan.value else "127.0.0.1"
+        return f"http://{host}:{self.webmap_port.value or webmap.DEFAULT_PORT}/"
+
+    def _webmap_changed(self, update: bool = True) -> None:
+        """Where the map is reached and whether it runs (after Save); Open only once it runs."""
+        t = self.t
+        on = bool(self.webmap_on.value)
+        self.webmap_box.visible = on
+        self.webmap_url.value = self._webmap_url()
+        wm = self.engine.webmap
+        running = bool(wm and wm.server)
+        self.webmap_open.disabled = not running
+        if running:
+            self.webmap_state.value, self.webmap_state.color = t("api_running"), ft.Colors.GREEN
+        elif wm and wm.error:
+            self.webmap_state.value, self.webmap_state.color = t("api_error", error=wm.error), ft.Colors.ERROR
+        else:
+            self.webmap_state.value, self.webmap_state.color = (t("api_after_save") if on else ""), ft.Colors.ON_SURFACE_VARIANT
+        if update:
+            self.app.update_shown()
+
+    async def _webmap_launch(self, _e) -> None:
+        await ft.UrlLauncher().launch_url(self._webmap_url())
 
     def _about(self) -> None:
         from ..about import show_about  # noqa: PLC0415
@@ -1291,6 +1341,8 @@ class SettingsView(View):
             "date_format": self.date_format.value or "", "clock_format": self.clock_format.value or "",
             "api_enabled": bool(self.api_on.value), "api_lan": bool(self.api_lan.value),
             "api_port": self.api_port.value or "8765", "api_key": self.api_key.value or "",
+            "webmap_enabled": bool(self.webmap_on.value), "webmap_lan": bool(self.webmap_lan.value),
+            "webmap_port": self.webmap_port.value or str(webmap.DEFAULT_PORT),
             "winlink_password": (self.wl_password.value or "").strip(),
             "position_ambiguity": int(self.ambiguity.value or 0), "send_motion": bool(self.send_motion.value),
             "send_altitude": bool(self.send_altitude.value),

@@ -4,6 +4,13 @@ Stable versions are 1.0.0, 1.1.0, 1.2.0 …; between them come **betas** (1.0.1,
 `vX.Y.Z-beta`, pre-releases on GitHub) for testers. The app tells about a new beta only when
 *Also offer beta versions* is ticked in Settings; Flatpak and Linux Mint's update manager get stable ones only.
 
+## Unreleased
+
+- **Web map**: a live map of the stations heard in any browser – this computer, a phone or a big screen in the
+  shack (Settings › Web map, port 8090): green lines to the stations heard straight, each digipeater's coverage,
+  the reach in each direction, range rings, a list with distance and bearing, trails. Read only; on the
+  Raspberry Pi station server too. See [docs/WEBMAP.md](docs/WEBMAP.md).
+
 ## 2.1.0 – 2026-12-04
 
 Stable version with everything of the betas 2.0.1–2.0.3:

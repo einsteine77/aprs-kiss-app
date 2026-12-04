@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>APRS &amp; Packet · Web map</title>
+<link rel="icon" href="/symbols/p/2d.png">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root {
+    --bg: #0f1419; --panel: #161d24; --line: #26313b; --text: #d9e1e8; --dim: #8796a5;
+    --direct: #3ddc84; --digi: #f5a623; --gated: #b18cff; --internet: #5aa9e6; --me: #ff5470;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { display: grid; grid-template-rows: auto 1fr; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 14px;
+    background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: .02em; }
+  header h1 small { color: var(--dim); font-weight: 400; margin-left: 6px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+    background: #1d262f; border: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  .spacer { flex: 1; }
+  #updated { color: var(--dim); font-size: 12px; }
+  #updated.stale { color: var(--me); }
+  main { display: grid; grid-template-columns: 1fr 340px; min-height: 0; }
+  #map { min-height: 0; background: #0b0f13; }
+  aside { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
+  .controls { padding: 10px 12px; border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
+  .controls .row { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+  .controls label { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; user-select: none; }
+  select, input[type=search] { background: #1d262f; color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 4px 6px; font: inherit; }
+  input[type=search] { width: 100%; }
+  #list { overflow-y: auto; flex: 1; }
+  .st { display: grid; grid-template-columns: 26px 1fr auto; gap: 2px 8px; padding: 7px 12px;
+    border-bottom: 1px solid var(--line); cursor: pointer; }
+  .st:hover { background: #1b242d; }
+  .st .ic { grid-row: span 2; position: relative; width: 24px; height: 24px; }
+  .st .call { font-weight: 600; }
+  .st .meta, .st .when { color: var(--dim); font-size: 12px; }
+  .st .dist { text-align: right; font-variant-numeric: tabular-nums; }
+  .st .via { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+  .empty { padding: 18px 12px; color: var(--dim); }
+  .ic img { position: absolute; inset: 0; width: 24px; height: 24px; }
+  .ic .fallback { position: absolute; inset: 6px; border-radius: 50%; }
+  /* the map's markers */
+  .mk { position: relative; width: 24px; height: 24px; }
+  .mk img { position: absolute; inset: 0; width: 24px; height: 24px; }
+  .mk .fallback { position: absolute; inset: 6px; border-radius: 50%; border: 2px solid #0008; }
+  .mk .lbl { position: absolute; left: 26px; top: 3px; white-space: nowrap; font: 600 11px/1 system-ui, sans-serif;
+    color: #fff; background: #000a; padding: 2px 4px; border-radius: 3px; border-left: 3px solid var(--c); }
+  .mk.me .lbl { background: var(--me); border-left-color: #fff; }
+  .hide-labels .mk .lbl { display: none; }
+  .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--panel); color: var(--text); }
+  .leaflet-popup-content { margin: 10px 12px; font-size: 13px; }
+  .leaflet-container a.leaflet-popup-close-button { color: var(--dim); }
+  .pop h3 { margin: 0 0 4px; font-size: 15px; }
+  .pop table { border-collapse: collapse; }
+  .pop td { padding: 1px 8px 1px 0; vertical-align: top; }
+  .pop td:first-child { color: var(--dim); white-space: nowrap; }
+  .pop .cmt { margin-top: 6px; color: #c9d3dc; word-break: break-word; }
+  .pop a { color: var(--internet); }
+  .dark-tiles { filter: invert(1) hue-rotate(180deg) brightness(.9) contrast(.85) saturate(.6); }
+  .ring-label { color: #fff8; font: 11px system-ui, sans-serif; text-shadow: 0 0 3px #000; white-space: nowrap; }
+  .legend { background: #161d24e6; color: var(--text); padding: 8px 10px; border-radius: 6px; line-height: 1.7; font-size: 12px; }
+  .legend i { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 6px; }
+  @media (max-width: 760px) {
+    main { grid-template-columns: 1fr; grid-template-rows: 60vh 1fr; }
+    aside { border-left: 0; border-top: 1px solid var(--line); }
+    .legend { display: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">APRS &amp; Packet<small>web map</small></h1>
+  <div class="chips">
+    <span class="chip" title="Heard straight by our radio, no digipeater"><span class="dot" style="background:var(--direct)"></span>Direct <b id="n-direct">0</b></span>
+    <span class="chip" title="Heard by our radio through a digipeater"><span class="dot" style="background:var(--digi)"></span>Digi <b id="n-digi">0</b></span>
+    <span class="chip" title="Heard by our radio, relayed by an iGate (third-party)"><span class="dot" style="background:var(--gated)"></span>Gated <b id="n-gated">0</b></span>
+    <span class="chip" title="Seen on APRS-IS only"><span class="dot" style="background:var(--internet)"></span>Internet <b id="n-internet">0</b></span>
+    <span class="chip" title="The farthest station heard straight">Farthest direct <b id="far">–</b></span>
+  </div>
+  <span class="spacer"></span>
+  <span id="updated">connecting…</span>
+</header>
+<main>
+  <div id="map"></div>
+  <aside>
+    <div class="controls">
+      <div class="row">
+        <label>Last <select id="hours">
+          <option value="0.25">15 min</option><option value="1" selected>1 hour</option>
+          <option value="3">3 hours</option><option value="6">6 hours</option>
+          <option value="12">12 hours</option><option value="24">24 hours</option>
+        </select></label>
+        <label>Units <select id="units"><option value="km">km</option><option value="mi">mi</option></select></label>
+        <label>Sort <select id="sort"><option value="time">last heard</option><option value="dist">distance</option><option value="call">callsign</option></select></label>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" id="o-internet" checked> Internet stations</label>
+        <label><input type="checkbox" id="o-direct" checked> Direct lines</label>
+        <label><input type="checkbox" id="o-coverage" checked> Digi coverage</label>
+        <label><input type="checkbox" id="o-reach" checked> Reach</label>
+        <label><input type="checkbox" id="o-rings" checked> Range rings</label>
+        <label><input type="checkbox" id="o-trails"> Trails</label>
+        <label><input type="checkbox" id="o-labels" checked> Labels</label>
+      </div>
+      <input type="search" id="find" placeholder="Find a callsign…" autocomplete="off">
+    </div>
+    <div id="list"><div class="empty">Waiting for the first stations…</div></div>
+  </aside>
+</main>
+<script>
+"use strict";
+const REFRESH_MS = 10000;
+const COLORS = { direct: "#3ddc84", digi: "#f5a623", gated: "#b18cff", internet: "#5aa9e6" };
+const DIGI_PALETTE = ["#f5a623", "#ff7a59", "#ffd166", "#e58cff", "#4fd1c5", "#f78fb3", "#a3e635", "#fb923c"];
+const VIA_TEXT = { direct: "direct", digi: "via digi", gated: "via iGate", internet: "internet" };
+
+// light per-viewer settings; storage can be missing or throw (private windows, some embeds)
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("aprsmap." + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem("aprsmap." + k, JSON.stringify(v)); } catch (e) { /* not kept */ } },
+};
+
+const $ = (id) => document.getElementById(id);
+const opts = ["internet", "direct", "coverage", "reach", "rings", "trails", "labels"];
+for (const o of opts) { const box = $("o-" + o); box.checked = store.get("o-" + o, box.checked); }
+$("hours").value = String(store.get("hours", "1"));
+$("units").value = store.get("units", navigator.language === "en-US" ? "mi" : "km");
+$("sort").value = store.get("sort", "time");
+
+const map = L.map("map", { zoomControl: true, worldCopyJump: true }).setView([20, 0], 2);
+const bases = {
+  // OpenStreetMap darkened in the browser: no tile service that needs a key
+  "Dark": L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, className: "dark-tiles",
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }),
+  "Streets": L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }),
+  "Topo": L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
+    maxZoom: 17, attribution: '&copy; OpenStreetMap, SRTM | &copy; <a href="https://opentopomap.org">OpenTopoMap</a>' }),
+};
+const baseName = store.get("base", "Dark");
+(bases[baseName] || bases.Dark).addTo(map);
+L.control.layers(bases, null, { position: "topleft" }).addTo(map);
+map.on("baselayerchange", (e) => store.set("base", e.name));
+L.control.scale({ imperial: true, metric: true }).addTo(map);
+
+const legend = L.control({ position: "bottomleft" });
+legend.onAdd = () => {
+  const d = L.DomUtil.create("div", "legend");
+  d.innerHTML = '<div><i style="background:#3ddc84"></i>heard direct</div>' +
+    '<div><i style="background:#f5a623"></i>digipeater → stations it repeated</div>' +
+    '<div><i style="background:#3ddc84;opacity:.35;height:8px"></i>reach (farthest direct, by direction)</div>';
+  return d;
+};
+legend.addTo(map);
+
+const layers = {
+  rings: L.layerGroup().addTo(map), reach: L.layerGroup().addTo(map), coverage: L.layerGroup().addTo(map),
+  direct: L.layerGroup().addTo(map), trails: L.layerGroup().addTo(map), stations: L.layerGroup().addTo(map),
+};
+let data = null, markers = new Map(), fitted = false, openCall = null, lastOk = 0;
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function km2(km) { return $("units").value === "mi" ? km / 1.609344 : km; }
+function distText(km) {
+  if (km == null) return "";
+  const v = km2(km), u = $("units").value;
+  return (v < 10 ? v.toFixed(1) : Math.round(v)) + " " + u;
+}
+function ago(sec) {
+  if (sec < 60) return sec + " s";
+  if (sec < 3600) return Math.round(sec / 60) + " min";
+  return (sec / 3600).toFixed(sec < 36000 ? 1 : 0) + " h";
+}
+const COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+function compass(deg) { return COMPASS[Math.round(deg / 22.5) % 16]; }
+
+// a symbol picture with its overlay character; a coloured dot when the app has no picture for it
+function iconHtml(s, color) {
+  if (!s.icon) return '<span class="fallback" style="background:' + color + '"></span>';
+  return '<img src="' + esc(s.icon) + '" alt="">' + (s.overlay ? '<img src="' + esc(s.overlay) + '" alt="">' : "");
+}
+function markerIcon(s, isMe) {
+  const color = isMe ? "#ff5470" : COLORS[s.via];
+  return L.divIcon({
+    className: "", iconSize: [24, 24], iconAnchor: [12, 12], popupAnchor: [0, -12],
+    html: '<div class="mk' + (isMe ? " me" : "") + '" style="--c:' + color + '">' + iconHtml(s, color) +
+      '<span class="lbl">' + esc(s.call) + "</span></div>",
+  });
+}
+
+function popupHtml(s) {
+  const rows = [];
+  rows.push(["Heard", VIA_TEXT[s.via] + (s.digis && s.digis.length ? " (" + s.digis.map(esc).join(" → ") + ")" : "")]);
+  if (s.gated_by) rows.push(["iGate", esc(s.gated_by)]);
+  if (s.km != null) rows.push(["Distance", distText(s.km) + " · " + s.bearing + "° " + compass(s.bearing)]);
+  rows.push(["Last", ago(s.age) + " ago · " + s.count + " packet" + (s.count === 1 ? "" : "s")]);
+  if (s.path) rows.push(["Path", esc(s.path)]);
+  if (s.object_of) rows.push(["Object of", esc(s.object_of)]);
+  if (s.speed != null) rows.push(["Speed", Math.round(s.speed) + " km/h" + (s.course != null ? " · " + s.course + "°" : "")]);
+  if (s.altitude != null) rows.push(["Altitude", Math.round(s.altitude) + " m"]);
+  if (s.device) rows.push(["Device", esc(s.device)]);
+  if (s.weather) {
+    const w = s.weather, bits = [];
+    if (w.temperature != null) bits.push(Number(w.temperature).toFixed(1) + " °C");
+    if (w.humidity != null) bits.push(w.humidity + " %");
+    if (w.pressure != null) bits.push(w.pressure + " hPa");
+    if (w.wind_speed != null) bits.push(Number(w.wind_speed).toFixed(1) + " m/s" + (w.wind_direction != null ? " from " + w.wind_direction + "°" : ""));
+    if (bits.length) rows.push(["Weather", esc(bits.join(" · "))]);
+  }
+  const call = String(s.call).trim();
+  const text = [s.comment, s.status].filter(Boolean).map(esc).join("<br>");
+  return '<div class="pop"><h3>' + esc(call) + "</h3><table>" +
+    rows.map((r) => "<tr><td>" + r[0] + "</td><td>" + r[1] + "</td></tr>").join("") + "</table>" +
+    (text ? '<div class="cmt">' + text + "</div>" : "") +
+    '<div style="margin-top:6px"><a href="https://aprs.fi/info/a/' + encodeURIComponent(call) +
+    '" target="_blank" rel="noopener">aprs.fi ↗</a></div></div>';
+}
+
+function visible(s) { return $("o-internet").checked || s.via !== "internet"; }
+
+function drawRings(me) {
+  layers.rings.clearLayers();
+  if (!me || me.lat == null || !$("o-rings").checked) return;
+  const mi = $("units").value === "mi";
+  const steps = mi ? [10, 25, 50, 100, 200] : [10, 25, 50, 100, 250];
+  for (const n of steps) {
+    const m = n * (mi ? 1609.344 : 1000);
+    L.circle([me.lat, me.lon], { radius: m, color: "#ffffff", weight: 1, opacity: 0.3, fill: false, dashArray: "4 6", interactive: false }).addTo(layers.rings);
+    const north = L.latLng(me.lat + m / 111320, me.lon);
+    L.marker(north, { interactive: false, icon: L.divIcon({ className: "ring-label", html: n + " " + (mi ? "mi" : "km"), iconSize: [50, 14], iconAnchor: [-4, 7] }) }).addTo(layers.rings);
+  }
+}
+
+// the reach: a shape through the farthest station heard straight in each direction
+function drawReach(d) {
+  layers.reach.clearLayers();
+  if (!d.me || d.me.lat == null || !$("o-reach").checked) return;
+  const byCall = new Map(d.stations.map((s) => [s.call, s]));
+  const pts = d.reach.filter(Boolean).map((r) => byCall.get(r.call)).filter(Boolean).sort((a, b) => a.bearing - b.bearing);
+  if (pts.length >= 3) {
+    L.polygon(pts.map((s) => [s.lat, s.lon]), { color: COLORS.direct, weight: 1.5, opacity: 0.7, fillOpacity: 0.12, interactive: false }).addTo(layers.reach);
+  }
+}
+
+function draw() {
+  const d = data;
+  if (!d) return;
+  const me = d.me;
+  document.title = (me.call ? me.call + " · " : "") + "APRS web map";
+  $("title").innerHTML = esc(me.call || "APRS & Packet") + "<small>web map</small>";
+  for (const k of ["direct", "digi", "gated", "internet"]) $("n-" + k).textContent = d.counts[k];
+  $("far").textContent = d.farthest_direct ? d.farthest_direct.call + " · " + distText(d.farthest_direct.km) : "–";
+
+  drawRings(me);
+  drawReach(d);
+
+  layers.direct.clearLayers();
+  if (me.lat != null && $("o-direct").checked) {
+    for (const s of d.stations) {
+      if (s.via !== "direct" || s.object_of) continue;
+      L.polyline([[me.lat, me.lon], [s.lat, s.lon]], { color: COLORS.direct, weight: 2, opacity: 0.75, interactive: false }).addTo(layers.direct);
+    }
+  }
+
+  layers.coverage.clearLayers();
+  if ($("o-coverage").checked) {
+    const byCall = new Map(d.stations.map((s) => [s.call, s]));
+    Object.keys(d.coverage).sort().forEach((digi, i) => {
+      const c = d.coverage[digi], color = DIGI_PALETTE[i % DIGI_PALETTE.length];
+      for (const call of c.reached) {
+        const s = byCall.get(call);
+        if (s && visible(s)) L.polyline([[c.lat, c.lon], [s.lat, s.lon]], { color, weight: 1.6, opacity: 0.65, dashArray: "6 4", interactive: false }).addTo(layers.coverage);
+      }
+    });
+  }
+
+  layers.trails.clearLayers();
+  if ($("o-trails").checked) {
+    for (const s of d.stations) {
+      if (s.track && visible(s)) L.polyline(s.track, { color: COLORS[s.via], weight: 2, opacity: 0.6, interactive: false }).addTo(layers.trails);
+    }
+  }
+
+  // markers: kept between refreshes so an open popup stays open
+  const seen = new Set();
+  const list = d.stations.filter(visible);
+  for (const s of list) {
+    seen.add(s.call);
+    let m = markers.get(s.call);
+    const key = s.via + s.icon + s.overlay;
+    if (!m) {
+      m = L.marker([s.lat, s.lon], { icon: markerIcon(s, false), riseOnHover: true }).bindPopup("");
+      m.on("popupopen", () => { openCall = m._call; m.setPopupContent(popupHtml(m._s)); });
+      m.on("popupclose", () => { if (openCall === m._call) openCall = null; });
+      m._call = s.call;
+      m.addTo(layers.stations);
+      markers.set(s.call, m);
+    } else {
+      m.setLatLng([s.lat, s.lon]);
+      if (m._key !== key) m.setIcon(markerIcon(s, false));
+    }
+    m._s = s; m._key = key;
+    if (openCall === s.call) m.setPopupContent(popupHtml(s));
+  }
+  for (const [call, m] of markers) {
+    if (!seen.has(call) && call !== "\u0000me") { layers.stations.removeLayer(m); markers.delete(call); }
+  }
+  if (me.lat != null) {
+    let m = markers.get("\u0000me");
+    const ms = { call: me.call || "Me", icon: null, via: "direct" };
+    if (!m) {
+      m = L.marker([me.lat, me.lon], { icon: markerIcon(ms, true), zIndexOffset: 1000 }).bindPopup('<div class="pop"><h3>' + esc(ms.call) + "</h3>Our station</div>").addTo(layers.stations);
+      markers.set("\u0000me", m);
+    } else m.setLatLng([me.lat, me.lon]);
+  }
+
+  if (!fitted) {
+    const pts = list.map((s) => [s.lat, s.lon]);
+    if (me.lat != null) pts.push([me.lat, me.lon]);
+    if (pts.length > 1) { map.fitBounds(pts, { padding: [30, 30], maxZoom: 11 }); fitted = true; }
+    else if (pts.length === 1) { map.setView(pts[0], 10); fitted = true; }
+  }
+  drawList(list);
+}
+
+function drawList(list) {
+  const q = $("find").value.trim().toUpperCase();
+  const sort = $("sort").value;
+  let rows = q ? list.filter((s) => s.call.toUpperCase().includes(q)) : list.slice();
+  if (sort === "dist") rows.sort((a, b) => (a.km ?? 1e9) - (b.km ?? 1e9));
+  else if (sort === "call") rows.sort((a, b) => a.call.localeCompare(b.call));
+  const box = $("list");
+  if (!rows.length) {
+    box.innerHTML = '<div class="empty">' + (q ? "No station matches." : "No stations with a position in this time.") + "</div>";
+    return;
+  }
+  box.innerHTML = rows.map((s) => {
+    const color = COLORS[s.via];
+    return '<div class="st" data-call="' + esc(s.call) + '"><div class="ic">' + iconHtml(s, color) + "</div>" +
+      '<div class="call">' + esc(s.call) + "</div>" +
+      '<div class="dist">' + (s.km != null ? distText(s.km) + " " + compass(s.bearing) : "") + "</div>" +
+      '<div class="meta"><span class="via" style="color:' + color + '">' + VIA_TEXT[s.via] + "</span>" +
+      (s.digis && s.digis.length ? " · " + esc(s.digis.join(" → ")) : "") + "</div>" +
+      '<div class="when">' + ago(s.age) + "</div></div>";
+  }).join("");
+}
+
+$("list").addEventListener("click", (e) => {
+  const row = e.target.closest(".st");
+  if (!row) return;
+  const m = markers.get(row.dataset.call);
+  if (m) { map.setView(m.getLatLng(), Math.max(map.getZoom(), 11)); m.openPopup(); }
+});
+
+async function refresh() {
+  try {
+    const r = await fetch("/api/stations?hours=" + encodeURIComponent($("hours").value), { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    data = await r.json();
+    lastOk = Date.now();
+    draw();
+  } catch (e) {
+    console.warn("refresh failed", e);
+  }
+  tick();
+}
+function tick() {
+  const el = $("updated");
+  if (!lastOk) { el.textContent = "cannot reach the app"; el.className = "stale"; return; }
+  const s = Math.round((Date.now() - lastOk) / 1000);
+  el.textContent = s < 3 ? "updated just now" : "updated " + ago(s) + " ago";
+  el.className = s > REFRESH_MS / 1000 * 3 ? "stale" : "";
+}
+
+for (const o of opts) {
+  $("o-" + o).addEventListener("change", (e) => {
+    store.set("o-" + o, e.target.checked);
+    if (o === "labels") document.body.classList.toggle("hide-labels", !e.target.checked);
+    draw();
+  });
+}
+document.body.classList.toggle("hide-labels", !$("o-labels").checked);
+$("hours").addEventListener("change", () => { store.set("hours", $("hours").value); refresh(); });
+$("units").addEventListener("change", () => { store.set("units", $("units").value); draw(); });
+$("sort").addEventListener("change", () => { store.set("sort", $("sort").value); if (data) drawList(data.stations.filter(visible)); });
+$("find").addEventListener("input", () => { if (data) drawList(data.stations.filter(visible)); });
+
+refresh();
+setInterval(refresh, REFRESH_MS);
+setInterval(tick, 1000);
+</script>
+</body>
+</html>
